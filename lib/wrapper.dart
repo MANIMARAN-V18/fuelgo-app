@@ -21,19 +21,41 @@ class _WrapperState extends State<Wrapper> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: StreamBuilder(
+      body: StreamBuilder<User?>(
         stream: FirebaseAuth.instance.authStateChanges(),
         builder: (context, snapshot) {
-          if (snapshot.hasData) {
-            if (snapshot.data!.emailVerified) {
-              return MainScreen(onToggleTheme: widget.onToggleTheme);
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
 
-            } else {
-              return Verify(onToggleTheme: widget.onToggleTheme);
-            }
+          if (snapshot.hasData && snapshot.data != null) {
+            final user = snapshot.data!;
+            return FutureBuilder<IdTokenResult>(
+              future: user.getIdTokenResult(true),
+              builder: (context, tokenSnapshot) {
+                if (tokenSnapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+
+                final role = tokenSnapshot.data?.claims?['role'];
+                if (role != null && role.toString().trim().isNotEmpty) {
+                  FirebaseAuth.instance.signOut();
+                  return Signin(
+                    onToggleTheme: widget.onToggleTheme,
+                    initialError: "This account is not allowed in this app",
+                  );
+                }
+
+                if (user.emailVerified) {
+                  return MainScreen(onToggleTheme: widget.onToggleTheme);
+                } else {
+                  return Verify(onToggleTheme: widget.onToggleTheme);
+                }
+              },
+            );
           } else {
             return Signin(
-              onToggleTheme: widget.onToggleTheme, // ✅ PASS IT
+              onToggleTheme: widget.onToggleTheme,
             );
           }
         },

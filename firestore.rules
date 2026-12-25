@@ -1,0 +1,276 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: {uid} (Firebase Auth UID)
+// Fields:
+//   - name: string (optional)
+//   - email: string (optional)
+//   - phone: string (optional)
+//   - role: string (IMMUTABLE via client - assigned only via Admin/Custom Claims)
+//
+// Collection: config
+// Document ID: {docId} (e.g. config/fuelRates)
+// Read-only configuration containing live rates and delivery fees.
+//
+// Collection: orders
+// Document ID: {orderId}
+// Fields:
+//   - orderId: string (required)
+//   - userId: string (required, creator UID)
+//   - userEmail: string (optional)
+//   - userName: string (optional)
+//   - bunkName: string (optional)
+//   - bunkLat: number (optional)
+//   - bunkLon: number (optional)
+//   - fuelType: string ('Petrol', 'Diesel', 'CNG', 'Premium')
+//   - quantity: number (1 to 200)
+//   - pricePerLitre: number (optional)
+//   - price: number (validated against config/fuelRates)
+//   - deliverySpeed: string ('Standard', 'Express')
+//   - paymentMethod: string (optional)
+//   - status: string (state-machine validated)
+//   - driverId: string (nullable on create, immutable once assigned)
+//   - driverName: string (optional, immutable once assigned)
+//   - driverPhone: string (optional)
+//   - driverPlate: string (optional)
+//   - userLat: number (optional)
+//   - userLon: number (optional)
+//   - createdAt: timestamp (creation timestamp)
+//   - deliveredAt: timestamp (optional, updated upon delivery)
+//   - otpAttempt: string (optional, 6-character delivery verification)
+//
+// Subcollection: orders/{orderId}/private/secret
+// Fields:
+//   - otp: string (6-character OTP, write-once with order creation, readable only by order creator)
+//
+// Collection: stations
+// Document ID: {stationId} (Matches Auth UID of station partner)
+// Fields:
+//   - name: string
+//   - location: map or lat/lng
+//   - phone: string
+//   - status: string
+//
+// Collection: drivers
+// Document ID: {driverId} (Matches Auth UID of driver partner)
+// Fields:
+//   - name: string
+//   - phone: string
+//   - plateNumber: string
+//   - isAvailable: bool
+//   - currentLocation: map or lat/lng
+//
+// Collection: petrol_bunks
+// Document ID: {bunkId}
+// Read-only catalog of fuel bunks and live fuel rates.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    /// Checks if the requesting user is authenticated.
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    /// Checks if the requesting user is the owner of the document based on UID.
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    /// Checks if user has verified station partner custom claim.
+    function isStation() {
+      return isAuthenticated() &&
+        ('role' in request.auth.token) &&
+        request.auth.token.role == 'station';
+    }
+
+    /// Checks if user has verified delivery driver custom claim.
+    function isDriver() {
+      return isAuthenticated() &&
+        ('role' in request.auth.token) &&
+        request.auth.token.role == 'driver';
+    }
+
+    /// Validates order price against live fuel rates and delivery fees in config/fuelRates.
+    function isValidOrderPrice() {
+      let rates = get(/databases/$(database)/documents/config/fuelRates).data;
+      let deliveryFee = request.resource.data.deliverySpeed == 'Express' ? rates.deliveryFeeExpress : rates.deliveryFeeStandard;
+      return request.resource.data.price == (rates[request.resource.data.fuelType] * request.resource.data.quantity + deliveryFee + rates.safetySealFee);
+    }
+
+    /// Validates allowed state machine transitions for orders.
+    function isValidOrderTransition(orderId) {
+      return (
+        // 1) Customer: can only cancel their own pending order
+        (resource.data.userId == request.auth.uid &&
+         resource.data.status == 'pending' &&
+         request.resource.data.status == 'cancelled')
+        ||
+        // 2) Station partner transitions:
+        (isStation() && (
+          (resource.data.status == 'pending' && request.resource.data.status == 'station_accepted') ||
+          (resource.data.status == 'pending' && request.resource.data.status == 'cancelled') ||
+          ((resource.data.status == 'driver_assigned' || resource.data.status == 'arrived_at_station') &&
+           request.resource.data.status == 'fuel_dispensed')
+        ))
+        ||
+        // 3) Driver partner transitions:
+        (isDriver() && (
+          (resource.data.status == 'station_accepted' &&
+           request.resource.data.status == 'driver_assigned' &&
+           request.resource.data.driverId == request.auth.uid) ||
+          (resource.data.driverId == request.auth.uid && (
+            (resource.data.status == 'driver_assigned' && request.resource.data.status == 'arrived_at_station') ||
+            ((resource.data.status == 'arrived_at_station' || resource.data.status == 'fuel_dispensed') &&
+             request.resource.data.status == 'out_for_delivery') ||
+            (resource.data.status == 'out_for_delivery' && request.resource.data.status == 'arrived_at_customer') ||
+            (resource.data.status == 'arrived_at_customer' &&
+             request.resource.data.status == 'delivered' &&
+             ('otpAttempt' in request.resource.data) &&
+             request.resource.data.otpAttempt is string &&
+             request.resource.data.otpAttempt.size() == 6 &&
+             request.resource.data.otpAttempt == get(/databases/$(database)/documents/orders/$(orderId)/private/secret).data.otp)
+          ))
+        ))
+      );
+    }
+
+    // ===============================================================
+    // Default Deny Rule
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Collection: users
+    // ===============================================================
+    match /users/{uid} {
+      // Owner can read their own profile
+      allow read: if isOwner(uid);
+
+      // On create, owner can never supply or set the 'role' field
+      allow create: if isOwner(uid) &&
+                    !('role' in request.resource.data);
+
+      // On update, owner can never supply, write, or modify the 'role' field
+      allow update: if isOwner(uid) &&
+                    !('role' in request.resource.data) &&
+                    !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role']);
+
+      // Client-side hard deletions are strictly forbidden
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // Collection: config (e.g. config/fuelRates)
+    // ===============================================================
+    match /config/{docId} {
+      // Publicly readable fuel rates and pricing config
+      allow read: if true;
+
+      // Client writes are strictly forbidden
+      allow write: if false;
+    }
+
+    // ===============================================================
+    // Collection: orders
+    // ===============================================================
+    match /orders/{orderId} {
+      // Read allowed only if authenticated and either order owner, station partner, or driver partner
+      allow read: if request.auth != null &&
+                  (resource.data.userId == request.auth.uid || isStation() || isDriver());
+
+      // Create: customer who owns order, pending status, no driver, valid quantity & fuelType & deliverySpeed, no otp, and verified price against config/fuelRates
+      allow create: if isOwner(request.resource.data.userId) &&
+                    request.resource.data.status == 'pending' &&
+                    (!('driverId' in request.resource.data) || request.resource.data.driverId == null) &&
+                    request.resource.data.quantity >= 1 && request.resource.data.quantity <= 200 &&
+                    request.resource.data.fuelType in ['Petrol', 'Diesel', 'CNG', 'Premium'] &&
+                    request.resource.data.deliverySpeed in ['Standard', 'Express'] &&
+                    !('otp' in request.resource.data) &&
+                    isValidOrderPrice();
+
+      // Update: strictly allowed fields, driver immutability, and state machine transition
+      allow update: if isAuthenticated() &&
+                    request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                      'status', 'driverId', 'driverName', 'driverPhone', 'driverPlate', 'deliveredAt', 'otpAttempt'
+                    ]) &&
+                    (!('driverId' in resource.data) || resource.data.driverId == null || request.resource.data.driverId == resource.data.driverId) &&
+                    (!('driverName' in resource.data) || resource.data.driverName == null || request.resource.data.driverName == resource.data.driverName) &&
+                    isValidOrderTransition(orderId);
+
+      // Client-side deletion is strictly forbidden
+      allow delete: if false;
+
+      // Subcollection: private (contains secret OTP document)
+      match /private/secret {
+        // Only the owner customer can create in the same batched write as order
+        allow create: if request.auth != null &&
+                      getAfter(/databases/$(database)/documents/orders/$(orderId)).data.userId == request.auth.uid &&
+                      request.resource.data.otp is string &&
+                      request.resource.data.otp.size() == 6;
+
+        // Only the owner customer can read the secret OTP
+        allow read: if request.auth != null &&
+                    get(/databases/$(database)/documents/orders/$(orderId)).data.userId == request.auth.uid;
+
+        // Updates and client-side deletions are forbidden
+        allow update, delete: if false;
+      }
+    }
+
+    // ===============================================================
+    // Collection: stations
+    // ===============================================================
+    match /stations/{stationId} {
+      // Public read so customers and drivers can view fuel station locations and info
+      allow read: if true;
+
+      // Only station partners can write to their own profile matching their Auth UID
+      allow create, update: if isAuthenticated() &&
+                            request.auth.uid == stationId &&
+                            isStation();
+
+      // Client-side deletion is strictly forbidden
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // Collection: drivers
+    // ===============================================================
+    match /drivers/{driverId} {
+      // Authenticated read for customers and stations to view driver details
+      allow read: if isAuthenticated();
+
+      // Only verified driver partners can write to their own record matching their Auth UID
+      allow create, update: if isAuthenticated() &&
+                            request.auth.uid == driverId &&
+                            isDriver();
+
+      // Client-side deletion is strictly forbidden
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // Collection: petrol_bunks
+    // ===============================================================
+    match /petrol_bunks/{bunkId} {
+      // Public read-only catalog
+      allow read: if true;
+
+      // Client write and delete are strictly forbidden
+      allow create, update, delete: if false;
+    }
+  }
+}

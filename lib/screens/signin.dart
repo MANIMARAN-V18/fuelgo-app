@@ -8,10 +8,12 @@ import 'package:get/get.dart';
 
 class Signin extends StatefulWidget {
   final VoidCallback onToggleTheme; // ✅ ADD THIS
+  final String? initialError;
 
   const Signin({
     super.key,
     required this.onToggleTheme, // ✅ REQUIRED
+    this.initialError,
   });
 
   @override
@@ -24,6 +26,19 @@ class _SigninState extends State<Signin> {
 
   TextEditingController email = TextEditingController();
   TextEditingController password = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialError != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(widget.initialError!)),
+        );
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -121,14 +136,30 @@ class _SigninState extends State<Signin> {
                 onPressed: () async {
                   if (_signInFormKey.currentState!.validate()) {
                     try {
-                      await FirebaseAuth.instance
+                      final cred = await FirebaseAuth.instance
                           .signInWithEmailAndPassword(
                         email: email.text.trim(),
                         password: password.text.trim(),
                       );
 
+                      final user = cred.user;
+                      if (user != null) {
+                        final tokenResult = await user.getIdTokenResult(true);
+                        final role = tokenResult.claims?['role'];
+                        if (role != null && role.toString().trim().isNotEmpty) {
+                          await FirebaseAuth.instance.signOut();
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text("This account is not allowed in this app"),
+                            ),
+                          );
+                          return;
+                        }
+                      }
+
                       // ✅ PASS THEME TO MAINSCREEN
-                     Get.offAllNamed('/home');
+                      Get.offAllNamed('/home');
                     } on FirebaseAuthException catch (e) {
                       String message = "Login failed";
 
@@ -138,6 +169,7 @@ class _SigninState extends State<Signin> {
                         message = "Incorrect password";
                       }
 
+                      if (!context.mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(content: Text(message)),
                       );

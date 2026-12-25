@@ -25,6 +25,8 @@ dependencies:
 
 
   http: ^1.2.0
+  shared_preferences: ^2.5.5
+  url_launcher: ^6.3.2
     
 
 dev_dependencies:

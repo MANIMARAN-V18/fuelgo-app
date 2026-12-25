@@ -1,6 +1,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:fuel/authmanagement/authmanage.dart';
+import 'package:fuel/screens/privacy_terms_screen.dart';
 import 'package:fuel/screens/signin.dart';
 
 class Signup extends StatefulWidget {
@@ -18,6 +19,7 @@ class Signup extends StatefulWidget {
 class _SignupState extends State<Signup> {
   bool passVisible1 = true;
   bool passVisible2 = true;
+  bool _agreeToTerms = false;
 
   TextEditingController email = TextEditingController();
   TextEditingController name = TextEditingController();
@@ -118,6 +120,52 @@ class _SignupState extends State<Signup> {
                 ),
               ),
 
+              // TERMS & PRIVACY NOTICE CHECKBOX
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    Checkbox(
+                      value: _agreeToTerms,
+                      activeColor: Colors.orange,
+                      onChanged: (val) {
+                        setState(() {
+                          _agreeToTerms = val ?? false;
+                        });
+                      },
+                    ),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const PrivacyTermsScreen(),
+                            ),
+                          );
+                        },
+                        child: const Text.rich(
+                          TextSpan(
+                            text: "I agree to the ",
+                            style: TextStyle(fontSize: 12, color: Colors.black87),
+                            children: [
+                              TextSpan(
+                                text: "Terms and Privacy notice",
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  decoration: TextDecoration.underline,
+                                  color: Colors.orange,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
               // SIGN UP BUTTON
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
@@ -131,6 +179,18 @@ class _SignupState extends State<Signup> {
                       ),
                     ),
                     onPressed: () async {
+                      if (!_agreeToTerms) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              "Please agree to the Terms and Privacy notice",
+                            ),
+                            backgroundColor: Colors.red,
+                          ),
+                        );
+                        return;
+                      }
+
                       if (_appSignUp.currentState!.validate()) {
                         try {
                           await Authmanage().signUp(

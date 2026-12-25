@@ -39,7 +39,6 @@ import 'package:flutter/material.dart';
 import 'package:fuel/authmanagement/authmanage.dart';
 
 import 'package:get/get.dart';
-import 'package:get/get_core/src/get_main.dart';
 
 class GoogleSignInWidget extends StatelessWidget {
   final VoidCallback onToggleTheme; // ✅ PASSED FROM PARENT
@@ -56,9 +55,22 @@ class GoogleSignInWidget extends StatelessWidget {
         User? user = await Authmanage().signInWithGoogle();
 
         if (user != null) {
+          final tokenResult = await user.getIdTokenResult(true);
+          final role = tokenResult.claims?['role'];
+          if (role != null && role.toString().trim().isNotEmpty) {
+            await FirebaseAuth.instance.signOut();
+            if (!context.mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text("This account is not allowed in this app"),
+              ),
+            );
+            return;
+          }
           Get.offAllNamed('/home');
         }
       } catch (error) {
+        if (!context.mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text("Error: $error")),
         );

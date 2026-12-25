@@ -1,25 +1,20 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
+import 'package:fuel/screens/order_page.dart';
+import 'package:fuel/services/osm_service.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:http/http.dart' as http;
 
 class NearbyBunksBottomSheet extends StatefulWidget {
   const NearbyBunksBottomSheet({super.key});
 
   @override
-  State<NearbyBunksBottomSheet> createState() =>
-      _NearbyBunksBottomSheetState();
+  State<NearbyBunksBottomSheet> createState() => _NearbyBunksBottomSheetState();
 }
 
-class _NearbyBunksBottomSheetState
-    extends State<NearbyBunksBottomSheet> {
-
-  bool loading = true;
-
-  List bunkList = [];
-
+class _NearbyBunksBottomSheetState extends State<NearbyBunksBottomSheet> {
   Position? currentPosition;
+  bool loading = true;
+  String? errorMessage;
+  List<Map<String, dynamic>> bunkList = [];
 
   @override
   void initState() {
@@ -28,420 +23,306 @@ class _NearbyBunksBottomSheetState
   }
 
   // ================= LOAD PETROL BUNKS =================
-
   Future<void> loadNearbyBunks() async {
-
     try {
-
-      // LOCATION SERVICE
-
-      bool serviceEnabled =
-          await Geolocator.isLocationServiceEnabled();
-
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
-
-        setState(() {
+        if (mounted) setState(() {
+          errorMessage = "Location services are disabled.";
           loading = false;
         });
-
         return;
       }
 
-      // LOCATION PERMISSION
-
-      LocationPermission permission =
-          await Geolocator.checkPermission();
-
+      LocationPermission permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
-
-        permission =
-            await Geolocator.requestPermission();
+        permission = await Geolocator.requestPermission();
       }
 
-      if (permission == LocationPermission.deniedForever) {
-
-        setState(() {
+      if (permission == LocationPermission.deniedForever || permission == LocationPermission.denied) {
+        if (mounted) setState(() {
+          errorMessage = "Location permission is required to find nearby stations.";
           loading = false;
         });
-
         return;
       }
 
-      // CURRENT LOCATION
-
-      currentPosition =
-          await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
-      );
-
-      // OVERPASS QUERY
-
-      final query = """
-[out:json][timeout:25];
-(
-  node["amenity"="fuel"](
-    around:10000,
-    ${currentPosition!.latitude},
-    ${currentPosition!.longitude}
-  );
-
-  way["amenity"="fuel"](
-    around:10000,
-    ${currentPosition!.latitude},
-    ${currentPosition!.longitude}
-  );
-
-  relation["amenity"="fuel"](
-    around:10000,
-    ${currentPosition!.latitude},
-    ${currentPosition!.longitude}
-  );
-);
-out center;
-""";
-
-      // API CALL
-
-      final response = await http.get(
-
-        Uri.parse(
-          "https://overpass-api.de/api/interpreter?data=${Uri.encodeComponent(query)}",
+      currentPosition = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 10),
         ),
       );
 
-      print("STATUS => ${response.statusCode}");
+      List<Map<String, dynamic>> rawList = await OsmService.fetchOverpassPetrolBunks(
+        lat: currentPosition!.latitude,
+        lon: currentPosition!.longitude,
+        radiusKm: 10.0,
+      );
 
-      if (response.statusCode != 200) {
+      if (rawList.isEmpty) {
+        rawList = await OsmService.fetchNominatimFuelFallback(
+          lat: currentPosition!.latitude,
+          lon: currentPosition!.longitude,
+          radiusKm: 10.0,
+        );
+      }
 
-        print("API FAILED");
-
+      if (mounted) {
         setState(() {
+          bunkList = rawList.take(10).toList();
+          loading = false;
+          errorMessage = null;
+        });
+      }
+    } on OsmServiceException catch (e) {
+      if (mounted) {
+        setState(() {
+          errorMessage = e.message;
           loading = false;
         });
-
-        return;
       }
-
-      final data = jsonDecode(response.body);
-
-      bunkList = data['elements'] ?? [];
-
-      print("TOTAL BUNKS => ${bunkList.length}");
-
-      // TOP 5 ONLY
-
-      if (bunkList.length > 5) {
-
-        bunkList = bunkList.sublist(0, 5);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          errorMessage = "Unable to load stations. Please check your connection and try again later.";
+          loading = false;
+        });
       }
-
-      setState(() {
-        loading = false;
-      });
-
-    } catch (e) {
-
-      print("ERROR => $e");
-
-      setState(() {
-        loading = false;
-      });
     }
   }
 
-  // ================= UI =================
-
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
-
       height: MediaQuery.of(context).size.height * 0.82,
-
       padding: const EdgeInsets.all(16),
-
-      decoration: const BoxDecoration(
-        color: Colors.white,
-
-        borderRadius: BorderRadius.vertical(
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+        borderRadius: const BorderRadius.vertical(
           top: Radius.circular(28),
         ),
       ),
-
       child: loading
-
           ? const Center(
-              child: CircularProgressIndicator(),
+              child: CircularProgressIndicator(color: Colors.deepOrange),
             )
-
-          : bunkList.isEmpty
-
-              ? const Center(
-                  child: Text(
-                    "No Nearby Petrol Bunks Found",
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w500,
+          : errorMessage != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.info_outline, size: 50, color: Colors.amber),
+                        const SizedBox(height: 12),
+                        Text(
+                          errorMessage!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 14),
+                        ),
+                        const SizedBox(height: 16),
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.deepOrange,
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () {
+                            setState(() => loading = true);
+                            loadNearbyBunks();
+                          },
+                          child: const Text("Try Again"),
+                        ),
+                      ],
                     ),
                   ),
                 )
-
-              : Column(
-
-                  crossAxisAlignment:
-                      CrossAxisAlignment.start,
-
-                  children: [
-
-                    // TOP BAR
-
-                    Center(
-                      child: Container(
-                        width: 55,
-                        height: 5,
-                        decoration: BoxDecoration(
-                          color: Colors.grey.shade300,
-                          borderRadius:
-                              BorderRadius.circular(20),
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 18),
-
-                    // TITLE
-
-                    const Center(
-                      child: Text(
-                        "Nearby Petrol Bunks",
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 22),
-
-                    // LIST
-
-                    Expanded(
-
-                      child: ListView.builder(
-
-                        physics:
-                            const BouncingScrollPhysics(),
-
-                        itemCount: bunkList.length,
-
-                        itemBuilder: (context, index) {
-
-                          final bunk = bunkList[index];
-
-                          final name =
-                              bunk['tags']?['name'] ??
-                              bunk['tags']?['brand'] ??
-                              "Petrol Bunk";
-
-                          final lat =
-                              bunk['lat'] ??
-                              bunk['center']?['lat'];
-
-                          final lon =
-                              bunk['lon'] ??
-                              bunk['center']?['lon'];
-
-                          final distance =
-                              Geolocator.distanceBetween(
-                            currentPosition!.latitude,
-                            currentPosition!.longitude,
-                            lat,
-                            lon,
-                          );
-
-                          return Container(
-
-                            margin:
-                                const EdgeInsets.only(
-                              bottom: 16,
+              : bunkList.isEmpty
+                  ? Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.local_gas_station_outlined,
+                            size: 60,
+                            color: Colors.grey[400],
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            "No Nearby Petrol Stations Found",
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
                             ),
-
-                            padding:
-                                const EdgeInsets.all(16),
-
+                          ),
+                        ],
+                      ),
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // TOP DRAG HANDLE
+                        Center(
+                          child: Container(
+                            width: 50,
+                            height: 5,
                             decoration: BoxDecoration(
-
-                              color: Colors.white,
-
-                              borderRadius:
-                                  BorderRadius.circular(18),
-
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black
-                                      .withOpacity(0.05),
-                                  blurRadius: 10,
-                                ),
-                              ],
+                              color: Colors.grey[400],
+                              borderRadius: BorderRadius.circular(20),
                             ),
+                          ),
+                        ),
 
-                            child: Column(
+                        const SizedBox(height: 16),
 
-                              crossAxisAlignment:
-                                  CrossAxisAlignment.start,
+                        const Center(
+                          child: Text(
+                            "Nearby Petrol Stations (from OpenStreetMap)",
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
 
-                              children: [
+                        const SizedBox(height: 18),
 
-                                Row(
-                                  children: [
+                        // LIST
+                        Expanded(
+                          child: ListView.builder(
+                            physics: const BouncingScrollPhysics(),
+                            itemCount: bunkList.length,
+                            itemBuilder: (context, index) {
+                              final bunk = bunkList[index];
 
-                                    Container(
+                              final name = bunk['name']?.toString() ?? "Petrol Station";
+                              final lat = (bunk['lat'] as num?)?.toDouble() ?? 0.0;
+                              final lon = (bunk['lon'] as num?)?.toDouble() ?? 0.0;
 
-                                      padding:
-                                          const EdgeInsets.all(12),
+                              double distance = 0.0;
+                              if (currentPosition != null && lat != 0.0 && lon != 0.0) {
+                                distance = Geolocator.distanceBetween(
+                                  currentPosition!.latitude,
+                                  currentPosition!.longitude,
+                                  lat,
+                                  lon,
+                                );
+                              }
 
-                                      decoration: BoxDecoration(
-                                        color: Colors.redAccent
-                                            .withOpacity(0.12),
-
-                                        borderRadius:
-                                            BorderRadius.circular(14),
-                                      ),
-
-                                      child: const Icon(
-                                        Icons.local_gas_station,
-                                        color: Colors.redAccent,
-                                        size: 28,
-                                      ),
-                                    ),
-
-                                    const SizedBox(width: 14),
-
-                                    Expanded(
-                                      child: Column(
-
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-
-                                        children: [
-
-                                          Text(
-                                            name,
-
-                                            style:
-                                                const TextStyle(
-                                              fontSize: 17,
-                                              fontWeight:
-                                                  FontWeight.bold,
-                                            ),
-                                          ),
-
-                                          const SizedBox(height: 4),
-
-                                          Text(
-                                            "${(distance / 1000).toStringAsFixed(2)} km away",
-
-                                            style:
-                                                const TextStyle(
-                                              color: Colors.grey,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
+                              return Container(
+                                margin: const EdgeInsets.only(bottom: 14),
+                                padding: const EdgeInsets.all(16),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? const Color(0xFF2A2A2A)
+                                      : Colors.white,
+                                  borderRadius: BorderRadius.circular(18),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(alpha: 0.05),
+                                      blurRadius: 10,
                                     ),
                                   ],
                                 ),
-
-                                const SizedBox(height: 16),
-
-                                Row(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-
-                                    const Icon(
-                                      Icons.location_on,
-                                      color: Colors.redAccent,
-                                      size: 18,
+                                    Row(
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.all(12),
+                                          decoration: BoxDecoration(
+                                            color: Colors.deepOrange
+                                                .withValues(alpha: 0.12),
+                                            borderRadius:
+                                                BorderRadius.circular(14),
+                                          ),
+                                          child: const Icon(
+                                            Icons.local_gas_station,
+                                            color: Colors.deepOrange,
+                                            size: 28,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 14),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                name,
+                                                style: const TextStyle(
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                "${(distance / 1000).toStringAsFixed(2)} km away",
+                                                style: const TextStyle(
+                                                  color: Colors.grey,
+                                                  fontSize: 13,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
                                     ),
-
-                                    const SizedBox(width: 6),
-
-                                    Expanded(
-                                      child: Text(
-                                        "Latitude : $lat\nLongitude : $lon",
-
-                                        style:
-                                            const TextStyle(
-                                          color: Colors.grey,
+                                    const SizedBox(height: 14),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: ElevatedButton.icon(
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: Colors.deepOrange,
+                                          foregroundColor: Colors.white,
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 12,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                          ),
+                                        ),
+                                        onPressed: () {
+                                          Navigator.pop(context);
+                                          Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (_) => FuelOrderPage(
+                                                bunk: {
+                                                  "name": name,
+                                                  "lat": lat,
+                                                  "lon": lon,
+                                                },
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                        icon: const Icon(
+                                          Icons.local_shipping,
+                                          size: 18,
+                                        ),
+                                        label: const Text(
+                                          "Order Fuel (Demo Simulation)",
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.bold,
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ],
                                 ),
-
-                                const SizedBox(height: 18),
-
-                                SizedBox(
-
-                                  width: double.infinity,
-
-                                  child:
-                                      ElevatedButton.icon(
-
-                                    style:
-                                        ElevatedButton.styleFrom(
-
-                                      backgroundColor:
-                                          Colors.redAccent,
-
-                                      padding:
-                                          const EdgeInsets.symmetric(
-                                        vertical: 14,
-                                      ),
-
-                                      shape:
-                                          RoundedRectangleBorder(
-                                        borderRadius:
-                                            BorderRadius.circular(14),
-                                      ),
-                                    ),
-
-                                    onPressed: () {
-
-                                      ScaffoldMessenger.of(
-                                              context)
-                                          .showSnackBar(
-
-                                        SnackBar(
-                                          content: Text(
-                                            "Fuel Ordered from $name",
-                                          ),
-                                        ),
-                                      );
-                                    },
-
-                                    icon: const Icon(
-                                      Icons.local_shipping,
-                                      color: Colors.white,
-                                    ),
-
-                                    label: const Text(
-                                      "Order Fuel",
-
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 15,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
     );
   }
 }

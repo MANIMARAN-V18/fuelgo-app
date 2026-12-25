@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:fuel/screens/disclaimer_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -20,7 +22,7 @@ class _SplashScreenState extends State<SplashScreen>
 
     // Animation Controller
     _controller = AnimationController(
-      duration: Duration(seconds: 2),
+      duration: const Duration(seconds: 2),
       vsync: this,
     );
 
@@ -30,9 +32,22 @@ class _SplashScreenState extends State<SplashScreen>
 
     _controller.forward();
 
-    // Navigate to Login Page After 3 Sec
-    Timer(Duration(seconds: 3), () {
-      Navigator.pushReplacementNamed(context, '/wrapper');
+    // Check disclaimer acceptance and navigate
+    Timer(const Duration(seconds: 3), () async {
+      if (!mounted) return;
+      final prefs = await SharedPreferences.getInstance();
+      final accepted = prefs.getBool('has_accepted_disclaimer') ?? false;
+      if (!mounted) return;
+      if (!accepted) {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const DisclaimerScreen(isFirstLaunch: true),
+          ),
+        );
+      } else {
+        Navigator.pushReplacementNamed(context, '/wrapper');
+      }
     });
   }
 
@@ -48,7 +63,7 @@ class _SplashScreenState extends State<SplashScreen>
       body: Container(
         width: double.infinity,
         height: double.infinity,
-        decoration: BoxDecoration(
+        decoration: const BoxDecoration(
           gradient: LinearGradient(
             colors: [
               Colors.orange,
@@ -65,22 +80,22 @@ class _SplashScreenState extends State<SplashScreen>
             children: [
               // Logo
               Container(
-                padding: EdgeInsets.all(20),
+                padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.2),
+                  color: Colors.white.withValues(alpha: 0.2),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(
+                child: const Icon(
                   Icons.local_gas_station,
                   color: Colors.white,
                   size: 80,
                 ),
               ),
 
-              SizedBox(height: 20),
+              const SizedBox(height: 20),
 
               // App Name
-              Text(
+              const Text(
                 "No Tow",
                 style: TextStyle(
                   color: Colors.white,
@@ -89,19 +104,43 @@ class _SplashScreenState extends State<SplashScreen>
                 ),
               ),
 
-              SizedBox(height: 10),
+              const SizedBox(height: 8),
 
               // Tagline
-              Text(
-                "Emergency Fuel Delivery",
+              const Text(
+                "Emergency Fuel Delivery (Academic Prototype)",
                 style: TextStyle(
                   color: Colors.white70,
-                  fontSize: 16,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
 
-              SizedBox(height: 40),
-              CircularProgressIndicator(
+              const SizedBox(height: 12),
+
+              // Emergency Notice
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 36),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Text(
+                    "For real emergencies, call your roadside assistance or local emergency number (112 in India). This demo cannot send fuel.",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 36),
+              const CircularProgressIndicator(
                 color: Colors.white,
                 strokeWidth: 2,
               ),
