@@ -138,7 +138,7 @@ service cloud.firestore {
            request.resource.data.driverId == request.auth.uid) ||
           (resource.data.driverId == request.auth.uid && (
             (resource.data.status == 'driver_assigned' && request.resource.data.status == 'arrived_at_station') ||
-            ((resource.data.status == 'arrived_at_station' || resource.data.status == 'fuel_dispensed') &&
+            (resource.data.status == 'fuel_dispensed' &&
              request.resource.data.status == 'out_for_delivery') ||
             (resource.data.status == 'out_for_delivery' && request.resource.data.status == 'arrived_at_customer') ||
             (resource.data.status == 'arrived_at_customer' &&
