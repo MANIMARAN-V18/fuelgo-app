@@ -101,6 +101,13 @@ service cloud.firestore {
         request.auth.token.role == 'driver';
     }
 
+    /// Checks if user has verified admin custom claim.
+    function isAdmin() {
+      return isAuthenticated() &&
+        ('admin' in request.auth.token) &&
+        request.auth.token.admin == true;
+    }
+
     /// Validates order price against live fuel rates and delivery fees in config/fuelRates.
     function isValidOrderPrice() {
       let rates = get(/databases/$(database)/documents/config/fuelRates).data;
@@ -141,6 +148,28 @@ service cloud.firestore {
              request.resource.data.otpAttempt.size() == 6 &&
              request.resource.data.otpAttempt == get(/databases/$(database)/documents/orders/$(orderId)/private/secret).data.otp)
           ))
+        ))
+        ||
+        // 4) Admin transitions (strictly limited with per-transition hasOnly & required fields):
+        (isAdmin() && (
+          ((resource.data.status == 'pending' || resource.data.status == 'station_accepted') &&
+           request.resource.data.status == 'cancelled' &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])) ||
+          (resource.data.status == 'pending' &&
+           request.resource.data.status == 'station_accepted' &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])) ||
+          (resource.data.status == 'station_accepted' &&
+           request.resource.data.status == 'driver_assigned' &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+             'status', 'driverId', 'driverName', 'driverPhone', 'driverPlate'
+           ]) &&
+           request.resource.data.diff(resource.data).affectedKeys().hasAll([
+             'status', 'driverId', 'driverName'
+           ]) &&
+           request.resource.data.driverId is string &&
+           request.resource.data.driverId.size() > 0 &&
+           request.resource.data.driverName is string &&
+           request.resource.data.driverName.size() > 0)
         ))
       );
     }
@@ -187,9 +216,9 @@ service cloud.firestore {
     // Collection: orders
     // ===============================================================
     match /orders/{orderId} {
-      // Read allowed only if authenticated and either order owner, station partner, or driver partner
+      // Read allowed only if authenticated and either order owner, station partner, driver partner, or admin
       allow read: if request.auth != null &&
-                  (resource.data.userId == request.auth.uid || isStation() || isDriver());
+                  (resource.data.userId == request.auth.uid || isStation() || isDriver() || isAdmin());
 
       // Create: customer who owns order, pending status, no driver, valid quantity & fuelType & deliverySpeed, no otp, and verified price against config/fuelRates
       allow create: if isOwner(request.resource.data.userId) &&
