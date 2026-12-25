@@ -169,7 +169,8 @@ service cloud.firestore {
            request.resource.data.driverId is string &&
            request.resource.data.driverId.size() > 0 &&
            request.resource.data.driverName is string &&
-           request.resource.data.driverName.size() > 0)
+           request.resource.data.driverName.size() > 0 &&
+           exists(/databases/$(database)/documents/drivers/$(request.resource.data.driverId)))
         ))
       );
     }
