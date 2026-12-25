@@ -337,7 +337,10 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                _sectionTitle("Fuel Rates - Sample price (demo)", isDark, padding: EdgeInsets.zero),
+                Expanded(
+                  child: _sectionTitle("Fuel Rates - Sample price (demo)", isDark, padding: EdgeInsets.zero),
+                ),
+                const SizedBox(width: 8),
                 DropdownButton<String>(
                   value: _selectedCity,
                   underline: const SizedBox(),
@@ -432,7 +435,10 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                _sectionTitle("Nearby Stations (from OpenStreetMap)", isDark, padding: EdgeInsets.zero),
+                Expanded(
+                  child: _sectionTitle("Nearby Stations (from OpenStreetMap)", isDark, padding: EdgeInsets.zero),
+                ),
+                const SizedBox(width: 8),
                 TextButton(
                   onPressed: widget.onNavigateToMap,
                   child: const Text(
@@ -624,6 +630,8 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       padding: padding,
       child: Text(
         title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: GoogleFonts.poppins(
           fontSize: 17,
           fontWeight: FontWeight.bold,

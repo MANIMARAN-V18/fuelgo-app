@@ -25,7 +25,12 @@ class _CacheEntry {
 class OsmService {
   // ✉️ EDITABLE USER-AGENT FOR OSM / NOMINATIM / OVERPASS USAGE POLICY
   static const String kOsmUserAgent =
-      "FuelGoStudentProject/1.0 (contact: student-project-contact@example.com)";
+      "FuelGoStudentProject/1.0 (https://github.com/MANIMARAN-V18/fuelgo-app)";
+
+  static const Map<String, String> _osmHeaders = {
+    "User-Agent": kOsmUserAgent,
+    "Accept": "application/json",
+  };
 
   // In-memory cache for fast lookup
   static final Map<String, _CacheEntry> _memoryCache = {};
@@ -137,8 +142,10 @@ out center body 50;
 
     try {
       final response = await http
-          .get(overpassUrl, headers: {"User-Agent": kOsmUserAgent})
+          .get(overpassUrl, headers: _osmHeaders)
           .timeout(const Duration(seconds: 14));
+
+      debugPrint("Overpass API response status: ${response.statusCode}");
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -212,8 +219,10 @@ out center body 50;
 
     try {
       final response = await http
-          .get(nominatimUrl, headers: {"User-Agent": kOsmUserAgent})
+          .get(nominatimUrl, headers: _osmHeaders)
           .timeout(const Duration(seconds: 12));
+
+      debugPrint("Nominatim API response status: ${response.statusCode}");
 
       if (response.statusCode == 200) {
         final List data = jsonDecode(response.body);
