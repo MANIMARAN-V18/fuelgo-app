@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:fuel/screens/tracking_page.dart';
+import 'package:fuel/utils/order_pricing.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -91,7 +92,14 @@ class _FuelOrderPageState extends State<FuelOrderPage> {
   int get _baseFuelPrice => _fuelPrices[_fuelType] ?? 100;
   int get _fuelTotal => _baseFuelPrice * _quantity.toInt();
   int get _deliveryFee => _deliverySpeed == "Express" ? _deliveryFeeExpress : _deliveryFeeStandard;
-  int get _grandTotal => _fuelTotal + _deliveryFee + _safetySealFee;
+  int get _grandTotal => calculateOrderTotal(
+        pricePerLitre: _baseFuelPrice,
+        quantity: _quantity.toInt(),
+        deliverySpeed: _deliverySpeed,
+        deliveryFeeStandard: _deliveryFeeStandard,
+        deliveryFeeExpress: _deliveryFeeExpress,
+        safetySealFee: _safetySealFee,
+      );
 
   Future<void> _confirmOrder() async {
     final user = FirebaseAuth.instance.currentUser;
